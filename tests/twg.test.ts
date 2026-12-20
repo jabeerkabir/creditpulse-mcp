@@ -11,6 +11,7 @@ describe('Teamwork Graph Context Client (2026 Guardrails)', () => {
     expect(validateTwgOperationName(TWG_OPERATION_NAME)).toBe(true);
     expect(TWG_ASSIGNED_ISSUES_QUERY).toContain(`query ${TWG_OPERATION_NAME}`);
     expect(TWG_ASSIGNED_ISSUES_QUERY).not.toMatch(/\bMATCH\b|\bCYPHER\b/i);
+    expect(TWG_ASSIGNED_ISSUES_QUERY).not.toContain('title');
     expect(validateTwgOperationName('ab_test')).toBe(false);
     expect(validateTwgOperationName('abc_xyz')).toBe(false);
     expect(validateTwgOperationName('noUnderscore')).toBe(false);

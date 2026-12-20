@@ -58,7 +58,7 @@ const metricTileStyle = xcss({
   borderStyle: 'solid',
   borderWidth: 'border.width',
   flexGrow: 1,
-  minWidth: '140px'
+  minWidth: '220px'
 });
 
 const progressBannerStyle = xcss({

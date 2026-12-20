@@ -12,7 +12,6 @@ query ${TWG_OPERATION_NAME}($userId: ID!, $first: Int!) {
         ... on JiraWorkItem {
           id
           key
-          title
           status {
             name
           }
@@ -133,7 +132,7 @@ function extractWorkItems(data: Record<string, unknown> | null | undefined): Twg
   const items: TwgWorkItemNode[] = [];
   for (const edge of conn.edges) {
     const node = edge?.node;
-    if (node && (node.key || node.id || node.title)) {
+    if (node && (node.key || node.id)) {
       items.push({
         id: node.id,
         key: node.key,

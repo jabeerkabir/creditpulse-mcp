@@ -542,7 +542,7 @@ const ProjectPageApp = () => {
                               {u.facilities.map((f) => (
                                 <Tag
                                   key={f.issueKey}
-                                  text={`${f.issueKey} • ${formatMillions(f.facilityUsd)} (${f.facilityStatus})`}
+                                  text={`${f.issueKey} • ${formatMillions(f.facilityUsd)}`}
                                   color={u.breached ? 'redLight' : 'greenLight'}
                                 />
                               ))}
