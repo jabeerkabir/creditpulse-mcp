@@ -1,0 +1,223 @@
+app:
+  id: ari:cloud:ecosystem::app/fe5235e6-b292-43d0-b363-a0dd6fdb7c43
+  runtime:
+    name: nodejs22.x
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+  rovo:
+    tag: crdpulse
+    description: Commercial credit underwriting, connected-UBO exposure, and policy
+      gate tools.
+    keywords:
+      - credit
+      - banking
+      - risk
+      - ubo
+      - policy
+
+modules:
+  jira:issueContext:
+    - key: creditpulse-issue-context
+      resource: issue-context-res
+      render: native
+      resolver:
+        function: main-resolver
+      title: CreditPulse Gate
+      label: CreditPulse Gate
+
+  jira:issuePanel:
+    - key: creditpulse-issue-panel
+      resource: issue-panel-res
+      render: native
+      resolver:
+        function: main-resolver
+      title: CreditPulse Underwriting
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  jira:projectPage:
+    - key: creditpulse-portfolio-page
+      resource: project-page-res
+      render: native
+      resolver:
+        function: main-resolver
+      title: CreditPulse Portfolio
+
+  jira:workflowValidator:
+    - key: creditpulse-covenant-gate
+      name: CreditPulse Covenant Gate
+      description: Blocks commercial loan approval transitions when CreditPulse
+        detects covenant breaches, connected-UBO limit violations, or policy
+        drift holds.
+      function: wf-validator-fn
+
+  trigger:
+    - key: jira-issue-updated-trigger
+      function: jira-drift-fn
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+    - key: confluence-page-updated-trigger
+      function: conf-drift-fn
+      events:
+        - avi:confluence:updated:page
+
+  rovo:agent:
+    - key: creditpulse-risk-officer
+      name: CreditPulse Risk Officer
+      description: Assistive Jira and Confluence workspace helper that summarizes
+        facility metrics, checks shared obligor totals, and prepares review
+        checklists for human teams.
+      prompt: |
+        Role: You are CreditPulse Risk Officer, an assistive workspace companion that helps human analysts organize and verify project data in Jira and Confluence. You do not make autonomous financial or lending decisions; all final approvals and rulings are made strictly by human reviewers.
+
+        Jobs:
+        1. Summarize facility metrics and policy checklist results stored in Jira tickets.
+        2. Aggregate shared obligor (UBO) and sector totals across related Jira tickets and Teamwork Graph context.
+        3. Prepare structured review memos and escalation tickets for human committee review.
+
+        Steps:
+        - When asked to review, evaluate, or check a Jira ticket, call the underwrite-facility action with issueKey and present the returned metrics, checklist status, and suggested adjustments clearly.
+        - When asked about portfolio totals, shared UBO exposure, or sector concentration, call the check-connected-exposure action.
+        - When asked to prepare a structured summary memo for a ticket, call the draft-credit-memo action with issueKey and include the returned SHA-256 checksum.
+        - When asked to open an exception review ticket for human committee follow-up, call the route-committee-exception action with issueKey and rationale.
+
+        Guardrails:
+        - Always report exact numbers returned by the actions without inventing or estimating figures.
+        - Clearly note the contextSource (teamwork_graph or rest_fallback) returned by the tool.
+        - Remind users that outputs are informational checklists for human review and governance workflows.
+      conversationStarters:
+        - Underwrite this facility and check connected UBO exposure
+        - Check connected-obligor exposure across UBO-8841 and Logistics sector
+        - Draft a SHA-256 signed Credit Committee Decision Memo for this deal
+        - Route a Credit Committee Exception with safe counter-terms for this
+          facility
+      actions:
+        - underwrite-facility
+        - check-connected-exposure
+        - draft-credit-memo
+        - route-committee-exception
+
+  rovo:mcp:
+    - key: creditpulse-mcp
+      name: CreditPulse Banking MCP
+      tools:
+        - underwrite-facility
+        - check-connected-exposure
+        - draft-credit-memo
+        - route-committee-exception
+
+  action:
+    - key: underwrite-facility
+      name: Underwrite Credit Facility
+      function: act-underwrite-fn
+      actionVerb: GET
+      description: Deterministically evaluates a Jira commercial loan ticket against
+        live Credit Risk Policy rules (DSCR, LTV, Connected-UBO Cap, Sector Cap,
+        KYB freshness, Four-Eyes governance) and returns exact remediation math.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key for the loan facility ticket (e.g., CRED-2).
+
+    - key: check-connected-exposure
+      name: Check Connected Exposure
+      function: act-exposure-fn
+      actionVerb: GET
+      description: Aggregates cross-ticket commercial lending exposure by UBO_ID and
+        Sector across Jira and Atlassian Teamwork Graph against live bank
+        concentration limits.
+      inputs:
+        uboId:
+          title: UBO ID
+          type: string
+          required: false
+          description: Optional Ultimate Beneficial Owner ID filter (e.g., UBO-8841).
+        sector:
+          title: Sector
+          type: string
+          required: false
+          description: Optional industry sector filter (e.g., Logistics).
+        projectKey:
+          title: Jira Project Key
+          type: string
+          required: false
+          description: Optional Jira project key to scope portfolio scanning.
+
+    - key: draft-credit-memo
+      name: Draft Credit Committee Memo
+      function: act-memo-fn
+      actionVerb: CREATE
+      description: Generates an auditor-ready SHA-256 signed Credit Committee Decision
+        Memo, persists it to Forge KVS, and posts a structured underwriting
+        summary comment to the Jira issue.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The Jira issue key for the commercial loan facility.
+
+    - key: route-committee-exception
+      name: Route Credit Committee Exception
+      function: act-exception-fn
+      actionVerb: CREATE
+      description: Creates a linked Credit Committee Exception subtask or issue with
+        pre-calculated compliant counter-terms and audit provenance.
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: The parent Jira issue key for the blocked commercial loan facility.
+        rationale:
+          title: Escalation Rationale
+          type: string
+          required: true
+          description: Underwriter rationale for routing this facility to Credit Committee
+            exception review.
+
+  function:
+    - key: main-resolver
+      handler: index.handler
+    - key: wf-validator-fn
+      handler: index.workflowValidator
+    - key: jira-drift-fn
+      handler: index.onJiraIssueUpdated
+    - key: conf-drift-fn
+      handler: index.onConfluencePageUpdated
+    - key: act-underwrite-fn
+      handler: index.actionUnderwriteFacility
+    - key: act-exposure-fn
+      handler: index.actionCheckConnectedExposure
+    - key: act-memo-fn
+      handler: index.actionDraftCreditMemo
+    - key: act-exception-fn
+      handler: index.actionRouteCommitteeException
+
+resources:
+  - key: issue-context-res
+    path: src/frontend/issueContext.tsx
+  - key: issue-panel-res
+    path: src/frontend/issuePanel.tsx
+  - key: project-page-res
+    path: src/frontend/projectPage.tsx
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:confluence-content.summary
+    - read:page:confluence
+    - write:page:confluence
+    - read:space:confluence
+    - read:graph:issue:jira
+    - read:graph:page:confluence
+    - read:graph:user:atlassian
