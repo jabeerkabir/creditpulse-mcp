@@ -219,6 +219,15 @@ export async function fetchTeamworkGraphExposure(
         lastError = parsed.errors
           .map((e) => e.message || 'GraphQL error')
           .join('; ');
+        console.info(
+          JSON.stringify({
+            event: 'CREDITPULSE_TWG_FALLBACK',
+            reason: 'graphql_errors',
+            operationName: TWG_OPERATION_NAME,
+            httpStatus: parsed.httpStatus,
+            errorMessage: lastError
+          })
+        );
         // GraphQL DataFetchingException or permission omission -> fallback gracefully
         return {
           contextSource: 'rest_fallback',
@@ -231,6 +240,14 @@ export async function fetchTeamworkGraphExposure(
 
       const workItems = extractWorkItems(parsed.data);
       if (workItems.length === 0) {
+        console.info(
+          JSON.stringify({
+            event: 'CREDITPULSE_TWG_FALLBACK',
+            reason: 'empty_edges',
+            operationName: TWG_OPERATION_NAME,
+            httpStatus: parsed.httpStatus
+          })
+        );
         // Freshly seeded site may not have indexed graph edges yet
         return {
           contextSource: 'rest_fallback',
@@ -240,6 +257,15 @@ export async function fetchTeamworkGraphExposure(
           errorMessage: 'TWG returned 0 indexed work items; using Jira/Confluence REST fallback'
         };
       }
+
+      console.info(
+        JSON.stringify({
+          event: 'CREDITPULSE_TWG_SUCCESS',
+          operationName: TWG_OPERATION_NAME,
+          nodeCount: workItems.length,
+          attempts: attempt
+        })
+      );
 
       return {
         contextSource: 'teamwork_graph',

@@ -198,6 +198,26 @@ function normalizeFacilityStatus(raw: string | undefined, jiraStatus?: string): 
   return 'Pending';
 }
 
+export function isExceptionTicket(params: {
+  isSubtask?: boolean;
+  labels?: string[];
+  summary?: string;
+}): boolean {
+  if (params.isSubtask) {
+    return true;
+  }
+  if (
+    Array.isArray(params.labels) &&
+    params.labels.some((l) => l.trim().toLowerCase() === 'creditpulse-exception')
+  ) {
+    return true;
+  }
+  if (params.summary && /^credit\s+committee\s+exception/i.test(params.summary.trim())) {
+    return true;
+  }
+  return false;
+}
+
 export function parseCreditFieldsFromText(params: {
   issueKey: string;
   projectKey?: string;
@@ -206,7 +226,19 @@ export function parseCreditFieldsFromText(params: {
   jiraStatus?: string;
   reporterAccountId?: string;
   assigneeAccountId?: string;
+  isSubtask?: boolean;
+  labels?: string[];
 }): FacilityInput | null {
+  if (
+    isExceptionTicket({
+      isSubtask: params.isSubtask,
+      labels: params.labels,
+      summary: params.summary
+    })
+  ) {
+    return null;
+  }
+
   const text = adfToPlainText(params.description);
   const combined = `${params.summary || ''}\n${text}`;
 

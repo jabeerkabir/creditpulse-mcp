@@ -49,7 +49,9 @@ function issueToFacility(issue: JiraIssueRaw): FacilityInput | null {
     description: issue.fields.description,
     jiraStatus: issue.fields.status?.name,
     reporterAccountId: issue.fields.reporter?.accountId,
-    assigneeAccountId: issue.fields.assignee?.accountId
+    assigneeAccountId: issue.fields.assignee?.accountId,
+    isSubtask: Boolean(issue.fields.issuetype?.subtask),
+    labels: issue.fields.labels
   });
 }
 
@@ -233,6 +235,19 @@ export async function underwriteFacilityByKey(
     await appendDriftAlert(driftAlert);
   }
 
+  console.info(
+    JSON.stringify({
+      event: 'CREDITPULSE_UNDERWRITE',
+      issueKey: saved.issueKey,
+      verdict: saved.verdict,
+      driftStatus: saved.driftStatus,
+      score: saved.score,
+      totalUboExposureUsd: saved.totalUboExposureUsd,
+      contextSource: saved.contextSource,
+      twgNodeCount: saved.twgNodeCount
+    })
+  );
+
   return {
     decision: saved,
     facility,
@@ -388,10 +403,10 @@ export async function routeCommitteeException(
   const summary = `Credit Committee Exception — ${decision.borrowerName} (${decision.issueKey})`;
   const descriptionText = [
     `Parent Facility Ticket: ${decision.issueKey}`,
-    `Borrower: ${decision.borrowerName}`,
-    `UBO_ID: ${decision.uboId}`,
+    `Borrower Entity: ${decision.borrowerName}`,
+    `Parent UBO Reference: ${decision.uboId}`,
     `Underwriting Verdict: ${decision.verdict} (Score ${decision.score}/100)`,
-    `Requested Facility USD: ${formatUsd(decision.requestedFacilityUsd)}`,
+    `Escalated Facility Size: ${formatUsd(decision.requestedFacilityUsd)}`,
     `Connected-UBO Total Exposure: ${formatUsd(decision.totalUboExposureUsd)} vs Limit ${formatUsd(decision.policySnapshot.max_connected_obligor_usd)}`,
     '',
     'Breached Covenants:',
@@ -400,8 +415,8 @@ export async function routeCommitteeException(
       : ['- None (Manual Committee Escalation)']),
     '',
     `Pre-Calculated Safe Counter-Terms: ${decision.counterTerms.summary}`,
-    `Max Compliant Facility USD: ${formatUsd(decision.counterTerms.maxCompliantFacilityUsd)}`,
-    `Recommended Counter-Offer USD: ${formatUsd(decision.counterTerms.suggestedFacilityUsd)}`,
+    `Max Compliant Ceiling: ${formatUsd(decision.counterTerms.maxCompliantFacilityUsd)}`,
+    `Recommended Counter-Offer: ${formatUsd(decision.counterTerms.suggestedFacilityUsd)}`,
     '',
     `Underwriter Rationale: ${rationale || 'Escalated for Credit Committee review and limit exception ruling.'}`,
     `Decision Audit SHA-256: ${decision.memoSha256}`
@@ -607,20 +622,23 @@ export async function getPortfolioOverview(
   const policy = await resolveLiveCreditPolicy(asUser);
   const exposure = await checkConnectedExposure({ projectKey, asUser });
 
-  // Ensure any facilities found in project are evaluated so portfolio table stays current
+  // Ensure only live primary facilities from Jira are included (filters out exception subtasks or deleted issues)
   const storedDecisions = await getAllDecisionRecords();
-  const decisionMap = new Map<string, DecisionRecord>();
-  for (const d of storedDecisions) {
-    if (!projectKey || !d.projectKey || d.projectKey.toUpperCase() === projectKey.toUpperCase()) {
-      decisionMap.set(d.issueKey.toUpperCase(), d);
-    }
-  }
-
-  // Evaluate any discovered project facilities that aren't cached yet
   const discoveredKeys = new Set<string>();
   for (const group of exposure.uboConcentrations) {
     for (const f of group.facilities) {
       discoveredKeys.add(f.issueKey.toUpperCase());
+    }
+  }
+
+  const decisionMap = new Map<string, DecisionRecord>();
+  for (const d of storedDecisions) {
+    const keyUpper = d.issueKey.toUpperCase();
+    const matchesProject =
+      !projectKey || !d.projectKey || d.projectKey.toUpperCase() === projectKey.toUpperCase();
+    const isLivePrimary = discoveredKeys.size === 0 || discoveredKeys.has(keyUpper);
+    if (matchesProject && isLivePrimary) {
+      decisionMap.set(keyUpper, d);
     }
   }
 

@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Badge,
   Box,
+  Button,
   Code,
   CodeBlock,
-  DynamicTable,
   EmptyState,
   ErrorMessage,
   Heading,
@@ -14,7 +13,6 @@ import ForgeReconciler, {
   LoadingButton,
   Lozenge,
   ProgressBar,
-  ProgressTracker,
   SectionMessage,
   Stack,
   Strong,
@@ -28,6 +26,7 @@ import ForgeReconciler, {
   TextArea,
   xcss
 } from '@forge/react';
+import { events } from '@forge/bridge';
 import { callResolver } from './bridge';
 import type { DecisionRecord } from '../types';
 
@@ -35,6 +34,16 @@ const cardStyle = xcss({
   backgroundColor: 'elevation.surface.sunken',
   padding: 'space.200',
   borderRadius: 'border.radius.200',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  width: '100%'
+});
+
+const raisedCardStyle = xcss({
+  backgroundColor: 'elevation.surface.raised',
+  padding: 'space.150',
+  borderRadius: 'border.radius.100',
   borderColor: 'color.border',
   borderStyle: 'solid',
   borderWidth: 'border.width',
@@ -49,7 +58,7 @@ const metricTileStyle = xcss({
   borderStyle: 'solid',
   borderWidth: 'border.width',
   flexGrow: 1,
-  minWidth: '155px'
+  minWidth: '140px'
 });
 
 const progressBannerStyle = xcss({
@@ -61,6 +70,10 @@ const progressBannerStyle = xcss({
 
 function formatUsd(n: number): string {
   return `$${Math.round(n).toLocaleString('en-US')}`;
+}
+
+function formatMillions(n: number): string {
+  return `$${(n / 1_000_000).toFixed(2)}M`;
 }
 
 function verdictAppearance(decision: DecisionRecord): 'removed' | 'moved' | 'success' {
@@ -77,16 +90,16 @@ function verdictLabel(decision: DecisionRecord): string {
 
 const ACTION_PROGRESS_COPY: Record<string, string> = {
   reunderwrite:
-    'Querying Teamwork Graph & Jira Enhanced Search -> Running 6-covenant deterministic engine -> Updating Forge KVS...',
+    'Querying Teamwork Graph & Jira Enhanced Search — Running 6-covenant engine — Updating Forge KVS...',
   counterTerms:
-    'Updating Jira facility sizing & assigning independent Credit Officer -> Re-running full underwriting & unlocking workflow gate...',
+    'Updating facility sizing & independent Credit Officer — Re-underwriting & unlocking workflow gate...',
   exception:
-    'Calculating safe counter-terms -> Creating linked Credit Committee Exception ticket & posting audit trail to Jira...',
-  memo: 'Compiling auditor-grade Credit Committee Decision Memo -> Computing SHA-256 digest -> Posting summary comment to Jira...',
-  seed: 'Seeding live Credit Policy (Confluence + KVS), Helios Logistics ($2.1M), and Vance Freight ($1.25M) -> Running underwriting...'
+    'Calculating compliant counter-terms — Creating linked Credit Committee Exception subtask...',
+  memo: 'Compiling signed Credit Committee Memo — Computing SHA-256 digest — Posting to Jira...',
+  seed: 'Seeding live Credit Policy (Confluence + KVS), Helios Logistics ($2.1M), and Vance Freight ($1.25M)...'
 };
 
-function buildPipelineStages(decision: DecisionRecord) {
+function computePipelineSummary(decision: DecisionRecord) {
   const dscrPassed = decision.covenants.find((c) => c.key === 'DSCR')?.passed ?? false;
   const ltvPassed = decision.covenants.find((c) => c.key === 'LTV')?.passed ?? false;
   const uboPassed = decision.covenants.find((c) => c.key === 'CONNECTED_OBLIGOR')?.passed ?? false;
@@ -96,37 +109,18 @@ function buildPipelineStages(decision: DecisionRecord) {
     decision.verdict === 'CLEARED_FOR_APPROVAL' && decision.driftStatus !== 'POLICY_DRIFT_HOLD';
 
   const ratiosOk = dscrPassed && ltvPassed;
-  const concentrationOk = uboPassed && sectorPassed && fourEyesPassed && decision.driftStatus !== 'POLICY_DRIFT_HOLD';
+  const concentrationOk =
+    uboPassed && sectorPassed && fourEyesPassed && decision.driftStatus !== 'POLICY_DRIFT_HOLD';
 
-  return [
-    {
-      id: 'stage-context',
-      label: '1. Context Scan',
-      percentageComplete: 100,
-      status: 'visited' as const
-    },
-    {
-      id: 'stage-ratios',
-      label: '2. DSCR & LTV',
-      percentageComplete: ratiosOk ? 100 : 50,
-      status: (ratiosOk ? 'visited' : 'current') as 'visited' | 'current'
-    },
-    {
-      id: 'stage-governance',
-      label: '3. UBO & Four-Eyes',
-      percentageComplete: concentrationOk ? 100 : ratiosOk ? 50 : 0,
-      status: (concentrationOk ? 'visited' : ratiosOk ? 'current' : 'unvisited') as
-        | 'visited'
-        | 'current'
-        | 'unvisited'
-    },
-    {
-      id: 'stage-clearance',
-      label: '4. Committee Gate',
-      percentageComplete: cleared ? 100 : 0,
-      status: (cleared ? 'visited' : 'unvisited') as 'visited' | 'unvisited'
-    }
+  const stages = [
+    { label: '1. Context', done: true, failed: false },
+    { label: '2. DSCR & LTV', done: ratiosOk, failed: !ratiosOk },
+    { label: '3. UBO & 4-Eyes', done: concentrationOk, failed: !concentrationOk },
+    { label: '4. Gate Cleared', done: cleared, failed: !cleared }
   ];
+
+  const completedCount = stages.filter((s) => s.done).length;
+  return { stages, completedCount, cleared };
 }
 
 const IssuePanelApp = () => {
@@ -134,6 +128,7 @@ const IssuePanelApp = () => {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [decision, setDecision] = useState<DecisionRecord | null>(null);
   const [projectKey, setProjectKey] = useState<string | undefined>(undefined);
+  const [showRawMemo, setShowRawMemo] = useState(false);
   const [rationale, setRationale] = useState(
     'Borrower exhibits strong standalone DSCR (1.38x) and strategic logistics relationship; requesting Credit Committee review of proposed counter-terms.'
   );
@@ -144,6 +139,13 @@ const IssuePanelApp = () => {
     body: string;
   } | null>(null);
 
+  const publishDecisionUpdate = (next: DecisionRecord | null) => {
+    setDecision(next);
+    if (next) {
+      void events.emit('creditpulse:decision-updated', { decision: next });
+    }
+  };
+
   const loadUnderwriting = useCallback(async () => {
     setLoading(true);
     try {
@@ -152,13 +154,15 @@ const IssuePanelApp = () => {
         projectKey?: string;
         error?: string;
       }>('getIssueUnderwriting');
-      setDecision(res?.decision ?? null);
+      publishDecisionUpdate(res?.decision ?? null);
       setProjectKey(res?.projectKey);
     } catch (err) {
       setBanner({
         appearance: 'error',
         title: 'Underwriting Load Failed',
-        body: (err as Error).message || 'Could not load CreditPulse evaluation. Click Re-Underwrite to retry.'
+        body:
+          (err as Error).message ||
+          'Could not load CreditPulse evaluation. Click Re-Underwrite to retry.'
       });
     } finally {
       setLoading(false);
@@ -177,7 +181,7 @@ const IssuePanelApp = () => {
         'reunderwriteIssue'
       );
       if (res?.decision) {
-        setDecision(res.decision);
+        publishDecisionUpdate(res.decision);
         setBanner({
           appearance: res.decision.verdict === 'CLEARED_FOR_APPROVAL' ? 'success' : 'warning',
           title: 'Live Underwriting Refreshed',
@@ -187,7 +191,8 @@ const IssuePanelApp = () => {
         setBanner({
           appearance: 'warning',
           title: 'No Structured Credit Fields Detected',
-          body: res?.error || 'Add UBO_ID and Requested Facility USD fields or run the 1-Click Seeder.'
+          body:
+            res?.error || 'Add UBO_ID and Requested Facility USD fields or run the 1-Click Seeder.'
         });
       }
     } catch (err) {
@@ -212,11 +217,11 @@ const IssuePanelApp = () => {
         error?: string;
       }>('applySafeCounterTerms');
       if (res?.decision) {
-        setDecision(res.decision);
+        publishDecisionUpdate(res.decision);
         setBanner({
           appearance: res.decision.verdict === 'CLEARED_FOR_APPROVAL' ? 'success' : 'information',
           title: 'Safe Counter-Terms Applied Live',
-          body: `Updated facility to ${formatUsd(res.appliedFacilityUsd || res.decision.requestedFacilityUsd)} + independent approver (${res.appliedApproverId}). Verdict is now ${res.decision.verdict} (${res.decision.score}/100).`
+          body: `Updated facility to ${formatUsd(res.appliedFacilityUsd || res.decision.requestedFacilityUsd)} + independent approver (${res.appliedApproverId}). Verdict flipped to ${res.decision.verdict} (${res.decision.score}/100).`
         });
       } else {
         setBanner({
@@ -238,7 +243,9 @@ const IssuePanelApp = () => {
 
   const handleRouteException = async () => {
     if (!rationale.trim() || rationale.trim().length < 10) {
-      setRationaleError('Please provide at least 10 characters of underwriting rationale for audit compliance.');
+      setRationaleError(
+        'Please provide at least 10 characters of underwriting rationale for audit compliance.'
+      );
       return;
     }
     setRationaleError(null);
@@ -250,12 +257,12 @@ const IssuePanelApp = () => {
         decision: DecisionRecord | null;
         error?: string;
       }>('routeException', { rationale: rationale.trim() });
-      if (res?.decision) setDecision(res.decision);
+      if (res?.decision) publishDecisionUpdate(res.decision);
       if (res?.exceptionIssueKey) {
         setBanner({
           appearance: 'success',
           title: `Credit Committee Exception Created (${res.exceptionIssueKey})`,
-          body: `Linked exception issue ${res.exceptionIssueKey} created with pre-calculated compliant counter-terms and SHA-256 provenance.`
+          body: `Linked exception ticket ${res.exceptionIssueKey} created with pre-calculated counter-terms (excluded from exposure aggregation).`
         });
       } else {
         setBanner({
@@ -285,11 +292,11 @@ const IssuePanelApp = () => {
         error?: string;
       }>('generateCreditMemo');
       if (res?.decision) {
-        setDecision(res.decision);
+        publishDecisionUpdate(res.decision);
         setBanner({
           appearance: 'success',
           title: 'SHA-256 Credit Committee Memo Generated',
-          body: `Stored in Forge KVS (SHA-256: ${res.decision.memoSha256.slice(0, 16)}...) and ${res.commentPosted ? 'posted structured summary comment to Jira.' : 'saved to Forge KVS.'}`
+          body: `Stored in Forge KVS (SHA-256: ${res.decision.memoSha256.slice(0, 16)}...) and ${res.commentPosted ? 'posted summary comment to Jira.' : 'saved locally.'}`
         });
       } else {
         setBanner({
@@ -341,7 +348,7 @@ const IssuePanelApp = () => {
         <Stack space="space.150">
           <Heading as="h4">CreditPulse Underwriting Engine</Heading>
           <Text>
-            Scanning Teamwork Graph edges, Jira active facilities, and Confluence Credit Risk Policy...
+            Scanning Teamwork Graph edges, Jira active facilities, and live Credit Risk Policy...
           </Text>
           <ProgressBar isIndeterminate ariaLabel="Loading CreditPulse underwriting" />
         </Stack>
@@ -369,8 +376,8 @@ const IssuePanelApp = () => {
         )}
         <Box xcss={cardStyle}>
           <EmptyState
-            header="No Commercial Credit Fields Detected on This Issue"
-            description="Add structured credit fields (Borrower Name, UBO_ID, Requested Facility USD, NOI, Annual Debt Service, Collateral Value) or click below to seed a live 2-deal Commercial Banking Demo Portfolio with a hidden $3.35M Connected-UBO breach."
+            header="No Commercial Credit Fields on This Issue"
+            description="Add structured credit fields (Borrower Name, UBO_ID, Requested Facility USD, NOI, Annual Debt Service, Collateral Value) or seed the live 2-deal Commercial Banking Demo Portfolio."
             primaryAction={
               <LoadingButton
                 appearance="primary"
@@ -396,38 +403,9 @@ const IssuePanelApp = () => {
     );
   }
 
-  const head = {
-    cells: [
-      { key: 'control', content: 'Covenant Control' },
-      { key: 'status', content: 'Status' },
-      { key: 'actual', content: 'Actual' },
-      { key: 'limit', content: 'Policy Limit' },
-      { key: 'remediation', content: 'Remediation Math' }
-    ]
-  };
-
-  const rows = decision.covenants.map((cov) => ({
-    key: cov.key,
-    cells: [
-      { key: 'control', content: <Strong>{cov.label}</Strong> },
-      {
-        key: 'status',
-        content: (
-          <Lozenge
-            appearance={cov.passed ? 'success' : cov.severity === 'HARD' ? 'removed' : 'moved'}
-            isBold
-          >
-            {cov.passed ? 'PASS' : 'BREACH'}
-          </Lozenge>
-        )
-      },
-      { key: 'actual', content: cov.actualDisplay },
-      { key: 'limit', content: cov.limitDisplay },
-      { key: 'remediation', content: cov.remediation }
-    ]
-  }));
-
+  const breachCount = decision.covenants.filter((c) => !c.passed).length;
   const safeOffer = decision.counterTerms.suggestedFacilityUsd;
+  const pipeline = computePipelineSummary(decision);
   const uboUtil =
     decision.policySnapshot.max_connected_obligor_usd > 0
       ? Math.min(
@@ -468,56 +446,78 @@ const IssuePanelApp = () => {
         </SectionMessage>
       )}
 
-      {/* Header & Underwriting Pipeline Progress Tracker */}
+      {/* Header, Responsive 4-Stage Pipeline & Metrics */}
       <Box xcss={cardStyle}>
-        <Stack space="space.200">
-          <Inline space="space.150" alignBlock="center" spread="space-between" shouldWrap>
+        <Stack space="space.150">
+          <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
             <Inline space="space.100" alignBlock="center" shouldWrap>
               <Heading as="h3">{decision.borrowerName}</Heading>
               <Lozenge appearance={verdictAppearance(decision)} isBold>
                 {verdictLabel(decision)}
               </Lozenge>
-              <Badge appearance={decision.score === 100 ? 'added' : 'important'}>
-                {decision.score}
-              </Badge>
+              <Lozenge appearance={decision.score === 100 ? 'success' : 'removed'} isBold>
+                SCORE {decision.score}/100
+              </Lozenge>
             </Inline>
-            <Inline space="space.100" alignBlock="center" shouldWrap>
+            <Inline space="space.075" alignBlock="center" shouldWrap>
               <Lozenge
                 appearance={decision.contextSource === 'teamwork_graph' ? 'inprogress' : 'default'}
               >
                 {decision.contextSource === 'teamwork_graph'
-                  ? `Teamwork Graph (${decision.twgNodeCount} nodes)`
-                  : 'Context: REST Fallback'}
+                  ? `TWG LIVE (${decision.twgNodeCount})`
+                  : 'REST FALLBACK'}
               </Lozenge>
               <Lozenge appearance="default">
-                Policy: {decision.policySnapshot.source.toUpperCase()}
+                POLICY: {decision.policySnapshot.source.toUpperCase()}
               </Lozenge>
             </Inline>
           </Inline>
 
-          <ProgressTracker
-            items={buildPipelineStages(decision)}
-            animated
-            spacing="compact"
-            label="Underwriting Pipeline Progress"
-          />
+          {/* 100% Responsive 4-Stage Underwriting Pipeline (never overflows on 390px or 1440px) */}
+          <Box xcss={raisedCardStyle}>
+            <Stack space="space.100">
+              <Inline spread="space-between" alignBlock="center" shouldWrap>
+                <Text>
+                  <Strong>Underwriting Pipeline</Strong> ({pipeline.completedCount}/4 stages cleared)
+                </Text>
+                <Lozenge appearance={pipeline.cleared ? 'success' : 'moved'}>
+                  {pipeline.cleared ? 'READY TO APPROVE' : 'ACTION REQUIRED'}
+                </Lozenge>
+              </Inline>
+              <ProgressBar
+                value={pipeline.completedCount / 4}
+                appearance={pipeline.cleared ? 'success' : 'default'}
+                ariaLabel={`Underwriting pipeline ${pipeline.completedCount} of 4 stages cleared`}
+              />
+              <Inline space="space.075" shouldWrap>
+                {pipeline.stages.map((s) => (
+                  <Lozenge
+                    key={s.label}
+                    appearance={s.done ? 'success' : s.failed ? 'removed' : 'default'}
+                  >
+                    {s.done ? `✓ ${s.label}` : `✕ ${s.label}`}
+                  </Lozenge>
+                ))}
+              </Inline>
+            </Stack>
+          </Box>
 
-          {/* Responsive Metric Tiles with Live Utilization Progress Bars */}
-          <Inline space="space.150" shouldWrap>
+          {/* Responsive Metric Tiles */}
+          <Inline space="space.100" shouldWrap>
             <Box xcss={metricTileStyle}>
-              <Stack space="space.075">
+              <Stack space="space.050">
                 <Text>CreditPulse Score</Text>
                 <Heading as="h4">{decision.score} / 100</Heading>
                 <ProgressBar
                   value={Math.max(0, Math.min(1, decision.score / 100))}
                   appearance={decision.score === 100 ? 'success' : 'default'}
-                  ariaLabel="Underwriting score progress"
+                  ariaLabel="Underwriting score"
                 />
               </Stack>
             </Box>
 
             <Box xcss={metricTileStyle}>
-              <Stack space="space.075">
+              <Stack space="space.050">
                 <Text>Requested Facility</Text>
                 <Heading as="h4">{formatUsd(decision.requestedFacilityUsd)}</Heading>
                 <Text>
@@ -527,11 +527,11 @@ const IssuePanelApp = () => {
             </Box>
 
             <Box xcss={metricTileStyle}>
-              <Stack space="space.075">
-                <Text>Connected-UBO ({decision.uboId})</Text>
+              <Stack space="space.050">
+                <Text>UBO ({decision.uboId})</Text>
                 <Heading as="h4">
-                  {formatUsd(decision.totalUboExposureUsd)} /{' '}
-                  {formatUsd(decision.policySnapshot.max_connected_obligor_usd)}
+                  {formatMillions(decision.totalUboExposureUsd)} /{' '}
+                  {formatMillions(decision.policySnapshot.max_connected_obligor_usd)}
                 </Heading>
                 <ProgressBar
                   value={uboUtil}
@@ -547,11 +547,11 @@ const IssuePanelApp = () => {
             </Box>
 
             <Box xcss={metricTileStyle}>
-              <Stack space="space.075">
+              <Stack space="space.050">
                 <Text>Sector ({decision.sector})</Text>
                 <Heading as="h4">
-                  {formatUsd(decision.totalSectorExposureUsd)} /{' '}
-                  {formatUsd(decision.policySnapshot.max_sector_exposure_usd)}
+                  {formatMillions(decision.totalSectorExposureUsd)} /{' '}
+                  {formatMillions(decision.policySnapshot.max_sector_exposure_usd)}
                 </Heading>
                 <ProgressBar
                   value={sectorUtil}
@@ -561,7 +561,7 @@ const IssuePanelApp = () => {
                       ? 'success'
                       : 'default'
                   }
-                  ariaLabel="Sector exposure cap utilization"
+                  ariaLabel="Sector cap utilization"
                 />
               </Stack>
             </Box>
@@ -574,13 +574,13 @@ const IssuePanelApp = () => {
           {decision.connectedPeers.length > 0 && (
             <Stack space="space.050">
               <Text>
-                <Strong>Linked Active UBO Exposure Detected:</Strong>
+                <Strong>Linked Active UBO Exposure:</Strong>
               </Text>
               <TagGroup>
                 {decision.connectedPeers.map((p) => (
                   <Tag
                     key={p.issueKey}
-                    text={`${p.issueKey}: ${p.borrowerName} (${formatUsd(p.facilityUsd)})`}
+                    text={`${p.issueKey} • ${formatMillions(p.facilityUsd)}`}
                     color="redLight"
                   />
                 ))}
@@ -588,7 +588,7 @@ const IssuePanelApp = () => {
             </Stack>
           )}
 
-          {/* Responsive Action Bar (wraps cleanly on narrow/mobile screens) */}
+          {/* Responsive Action Bar */}
           <Inline space="space.100" shouldWrap>
             {decision.verdict !== 'CLEARED_FOR_APPROVAL' && (
               <LoadingButton
@@ -619,27 +619,63 @@ const IssuePanelApp = () => {
         </Stack>
       </Box>
 
-      {/* Responsive Tabbed War Room */}
+      {/* Responsive Tabbed War Room (crisp non-truncating tab labels) */}
       <Tabs id="creditpulse-issue-tabs">
         <TabList>
-          <Tab>Covenant Matrix ({decision.covenants.filter((c) => !c.passed).length} Breaches)</Tab>
-          <Tab>Signed Credit Memo (SHA-256)</Tab>
-          <Tab>Committee Escalation</Tab>
+          <Tab>Covenants ({breachCount})</Tab>
+          <Tab>Credit Memo</Tab>
+          <Tab>Escalation</Tab>
         </TabList>
 
         <TabPanel>
           <Box xcss={cardStyle}>
             <Stack space="space.150">
-              <DynamicTable head={head} rows={rows} />
-              <Text>
-                <Strong>Audit Decision SHA-256:</Strong> <Code>{decision.memoSha256}</Code>
-              </Text>
-              <Text>
-                <Strong>Last Evaluated (UTC):</Strong> {decision.evaluatedAt}
-                {decision.exceptionIssueKey
-                  ? ` | Linked Exception: ${decision.exceptionIssueKey}`
-                  : ''}
-              </Text>
+              {/* Responsive Covenant Cards: Zero horizontal overflow on 390px mobile or Jira center column */}
+              {decision.covenants.map((cov) => (
+                <Box key={cov.key} xcss={raisedCardStyle}>
+                  <Stack space="space.075">
+                    <Inline spread="space-between" alignBlock="center" space="space.100" shouldWrap>
+                      <Strong>{cov.label}</Strong>
+                      <Lozenge
+                        appearance={
+                          cov.passed ? 'success' : cov.severity === 'HARD' ? 'removed' : 'moved'
+                        }
+                        isBold
+                      >
+                        {cov.passed ? 'PASS' : 'BREACH'}
+                      </Lozenge>
+                    </Inline>
+                    <Inline space="space.150" shouldWrap>
+                      <Text>
+                        <Strong>Actual:</Strong> {cov.actualDisplay}
+                      </Text>
+                      <Text>
+                        <Strong>Limit:</Strong> {cov.limitDisplay}
+                      </Text>
+                      {cov.breachUsd && cov.breachUsd > 0 ? (
+                        <Lozenge appearance="removed">+{formatUsd(cov.breachUsd)} OVER</Lozenge>
+                      ) : null}
+                    </Inline>
+                    <Text>
+                      <Strong>Remediation:</Strong> {cov.remediation}
+                    </Text>
+                  </Stack>
+                </Box>
+              ))}
+
+              <Box xcss={raisedCardStyle}>
+                <Stack space="space.050">
+                  <Text>
+                    <Strong>Audit Decision SHA-256:</Strong> <Code>{decision.memoSha256}</Code>
+                  </Text>
+                  <Text>
+                    <Strong>Evaluated (UTC):</Strong> {decision.evaluatedAt}
+                    {decision.exceptionIssueKey
+                      ? ` | Exception Ticket: ${decision.exceptionIssueKey}`
+                      : ''}
+                  </Text>
+                </Stack>
+              </Box>
             </Stack>
           </Box>
         </TabPanel>
@@ -647,22 +683,83 @@ const IssuePanelApp = () => {
         <TabPanel>
           <Box xcss={cardStyle}>
             <Stack space="space.150">
-              <Inline spread="space-between" alignBlock="center" shouldWrap>
-                <Heading as="h4">Auditor-Ready Credit Committee Decision Memo</Heading>
-                <LoadingButton
-                  appearance="primary"
-                  isLoading={busyAction === 'memo'}
-                  isDisabled={busyAction !== null}
-                  onClick={handleGenerateMemo}
-                >
-                  Post Memo to Jira Comments
-                </LoadingButton>
+              <Inline spread="space-between" alignBlock="center" space="space.100" shouldWrap>
+                <Heading as="h4">Credit Committee Decision Memo</Heading>
+                <Inline space="space.100" shouldWrap>
+                  <LoadingButton
+                    appearance="primary"
+                    isLoading={busyAction === 'memo'}
+                    isDisabled={busyAction !== null}
+                    onClick={handleGenerateMemo}
+                  >
+                    Post Memo to Jira
+                  </LoadingButton>
+                  <Button appearance="subtle" onClick={() => setShowRawMemo((v) => !v)}>
+                    {showRawMemo ? 'Formatted View' : 'Raw Markdown'}
+                  </Button>
+                </Inline>
               </Inline>
-              <CodeBlock
-                text={decision.creditMemoMarkdown}
-                language="markdown"
-                shouldWrapLongLines
-              />
+
+              {showRawMemo ? (
+                <CodeBlock
+                  text={decision.creditMemoMarkdown}
+                  language="markdown"
+                  shouldWrapLongLines
+                />
+              ) : (
+                <Stack space="space.150">
+                  <Box xcss={raisedCardStyle}>
+                    <Stack space="space.075">
+                      <Inline space="space.100" alignBlock="center" shouldWrap>
+                        <Heading as="h4">
+                          {decision.issueKey} — {decision.borrowerName}
+                        </Heading>
+                        <Lozenge appearance={verdictAppearance(decision)} isBold>
+                          {verdictLabel(decision)}
+                        </Lozenge>
+                      </Inline>
+                      <Text>
+                        <Strong>UBO:</Strong> {decision.uboId}
+                        {decision.uboName ? ` (${decision.uboName})` : ''} |{' '}
+                        <Strong>Sector:</Strong> {decision.sector} | <Strong>Requested:</Strong>{' '}
+                        {formatUsd(decision.requestedFacilityUsd)}
+                      </Text>
+                      <Text>
+                        <Strong>Score:</Strong> {decision.score}/100 | <Strong>DSCR:</Strong>{' '}
+                        {decision.dscr.toFixed(2)}x | <Strong>LTV:</Strong>{' '}
+                        {decision.ltvPct.toFixed(1)}%
+                      </Text>
+                      <Text>
+                        <Strong>Context Source:</Strong> <Code>{decision.contextSource}</Code> (TWG
+                        nodes: {decision.twgNodeCount}) | <Strong>Policy:</Strong>{' '}
+                        <Code>{decision.policySnapshot.source}</Code>
+                      </Text>
+                    </Stack>
+                  </Box>
+
+                  <Box xcss={raisedCardStyle}>
+                    <Stack space="space.075">
+                      <Heading as="h5">Covenant Summary</Heading>
+                      {decision.covenants.map((c) => (
+                        <Text key={c.key}>
+                          <Strong>{c.passed ? '[PASS]' : '[BREACH]'}</Strong> {c.label}:{' '}
+                          {c.actualDisplay} (limit {c.limitDisplay})
+                        </Text>
+                      ))}
+                    </Stack>
+                  </Box>
+
+                  <Box xcss={raisedCardStyle}>
+                    <Stack space="space.075">
+                      <Heading as="h5">Counter-Terms & Cryptographic Audit Seal</Heading>
+                      <Text>{decision.counterTerms.summary}</Text>
+                      <Text>
+                        <Strong>SHA-256:</Strong> <Code>{decision.memoSha256}</Code>
+                      </Text>
+                    </Stack>
+                  </Box>
+                </Stack>
+              )}
             </Stack>
           </Box>
         </TabPanel>
@@ -675,7 +772,8 @@ const IssuePanelApp = () => {
                 Creates a linked Jira subtask/issue pre-populated with exact counter-terms (
                 <Strong>{formatUsd(decision.counterTerms.suggestedFacilityUsd)}</Strong> safe
                 offer / <Strong>{formatUsd(decision.counterTerms.maxCompliantFacilityUsd)}</Strong>{' '}
-                hard cap) and SHA-256 audit digest.
+                hard ceiling) and SHA-256 digest. Exception tickets are excluded from principal UBO
+                exposure totals.
               </Text>
               <Stack space="space.050">
                 <Label labelFor="exception-rationale">Underwriter Escalation Rationale</Label>
@@ -693,7 +791,8 @@ const IssuePanelApp = () => {
                   <ErrorMessage>{rationaleError}</ErrorMessage>
                 ) : (
                   <HelperMessage>
-                    Document compensating strengths or collateral enhancements for Credit Committee review.
+                    Document compensating strengths or collateral enhancements for Credit Committee
+                    review.
                   </HelperMessage>
                 )}
               </Stack>

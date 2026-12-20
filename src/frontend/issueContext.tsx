@@ -9,6 +9,7 @@ import ForgeReconciler, {
   Text,
   xcss
 } from '@forge/react';
+import { events } from '@forge/bridge';
 import { callResolver } from './bridge';
 import type { DecisionRecord } from '../types';
 
@@ -49,18 +50,39 @@ const IssueContextApp = () => {
 
   useEffect(() => {
     let mounted = true;
+    let currentKey: string | undefined;
+
     callResolver<{ decision: DecisionRecord | null }>('getIssueContextBadge')
       .then((res) => {
         if (mounted) {
-          setDecision(res?.decision ?? null);
+          const d = res?.decision ?? null;
+          currentKey = d?.issueKey;
+          setDecision(d);
           setLoading(false);
         }
       })
       .catch(() => {
         if (mounted) setLoading(false);
       });
+
+    let unsub: { unsubscribe?: () => void } | undefined;
+    void events
+      .on('creditpulse:decision-updated', (payload?: { decision?: DecisionRecord }) => {
+        const incoming = payload?.decision;
+        if (!mounted || !incoming) return;
+        if (!currentKey || incoming.issueKey.toUpperCase() === currentKey.toUpperCase()) {
+          currentKey = incoming.issueKey;
+          setDecision(incoming);
+          setLoading(false);
+        }
+      })
+      .then((subscription) => {
+        unsub = subscription;
+      });
+
     return () => {
       mounted = false;
+      unsub?.unsubscribe?.();
     };
   }, []);
 
@@ -68,7 +90,7 @@ const IssueContextApp = () => {
     return (
       <Box xcss={containerStyle}>
         <Stack space="space.100">
-          <Text>Evaluating live CreditPulse gate...</Text>
+          <Text>Evaluating CreditPulse gate...</Text>
           <ProgressBar isIndeterminate ariaLabel="Evaluating CreditPulse gate" />
         </Stack>
       </Box>
@@ -82,7 +104,7 @@ const IssueContextApp = () => {
           <Inline space="space.100" alignBlock="center" shouldWrap>
             <Lozenge appearance="default">NO CREDIT DATA</Lozenge>
           </Inline>
-          <Text>Open CreditPulse Underwriting panel to evaluate or seed demo.</Text>
+          <Text>Open CreditPulse panel to underwrite or seed demo.</Text>
         </Stack>
       </Box>
     );
@@ -100,20 +122,20 @@ const IssueContextApp = () => {
   return (
     <Box xcss={containerStyle}>
       <Stack space="space.100">
-        <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Inline space="space.075" alignBlock="center" shouldWrap>
           <Lozenge appearance={badge.appearance} isBold>
             {badge.label}
           </Lozenge>
           <Lozenge
             appearance={decision.contextSource === 'teamwork_graph' ? 'inprogress' : 'default'}
           >
-            {decision.contextSource === 'teamwork_graph' ? 'TWG LIVE' : 'REST FALLBACK'}
+            {decision.contextSource === 'teamwork_graph' ? 'TWG LIVE' : 'REST'}
           </Lozenge>
         </Inline>
 
         <Stack space="space.050">
           <Text>
-            <Strong>CreditPulse Score:</Strong> {decision.score}/100
+            <Strong>Score:</Strong> {decision.score}/100
           </Text>
           <ProgressBar
             value={Math.max(0, Math.min(1, decision.score / 100))}

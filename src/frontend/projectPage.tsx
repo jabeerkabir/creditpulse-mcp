@@ -3,7 +3,6 @@ import ForgeReconciler, {
   BarChart,
   Box,
   Code,
-  DynamicTable,
   EmptyState,
   ErrorMessage,
   Heading,
@@ -20,6 +19,8 @@ import ForgeReconciler, {
   TabList,
   TabPanel,
   Tabs,
+  Tag,
+  TagGroup,
   Text,
   Textfield,
   Toggle,
@@ -43,6 +44,16 @@ const sectionCardStyle = xcss({
   width: '100%'
 });
 
+const raisedCardStyle = xcss({
+  backgroundColor: 'elevation.surface.raised',
+  padding: 'space.150',
+  borderRadius: 'border.radius.100',
+  borderColor: 'color.border',
+  borderStyle: 'solid',
+  borderWidth: 'border.width',
+  width: '100%'
+});
+
 const kpiTileStyle = xcss({
   backgroundColor: 'elevation.surface.raised',
   padding: 'space.200',
@@ -51,12 +62,12 @@ const kpiTileStyle = xcss({
   borderStyle: 'solid',
   borderWidth: 'border.width',
   flexGrow: 1,
-  minWidth: '150px'
+  minWidth: '175px'
 });
 
 const fieldBoxStyle = xcss({
   flexGrow: 1,
-  minWidth: '190px'
+  minWidth: '185px'
 });
 
 const progressBannerStyle = xcss({
@@ -70,13 +81,17 @@ function formatUsd(n: number): string {
   return `$${Math.round(n).toLocaleString('en-US')}`;
 }
 
+function formatMillions(n: number): string {
+  return `$${(n / 1_000_000).toFixed(2)}M`;
+}
+
 const PORTFOLIO_BUSY_COPY: Record<string, string> = {
   refresh: 'Syncing Teamwork Graph edges, Jira facilities, and Confluence Credit Risk Policy...',
   seed: 'Seeding live Credit Policy (Confluence + KVS), Helios Logistics ($2.1M), and Vance Freight ($1.25M)...',
   stress:
     'Seeding edge-case stress facilities: Meridian MedTech (240d Stale KYB) & Apex Cold-Chain (DSCR + Sector Cap)...',
   policy:
-    'Validating thresholds -> Persisting to Forge KVS -> Sweeping all open facilities for POLICY_DRIFT_HOLD...',
+    'Validating thresholds — Persisting to Forge KVS — Sweeping all open facilities for POLICY_DRIFT_HOLD...',
   reset:
     'Restoring standard bank policy defaults ($3M UBO cap, $5M sector cap, 1.25x DSCR, 75% LTV) & re-underwriting...'
 };
@@ -154,29 +169,38 @@ const ProjectPageApp = () => {
     setPolicyErrors({});
   };
 
-  const loadPortfolio = useCallback(async (showBusy = false) => {
-    if (showBusy) {
-      setBusy('refresh');
-    } else {
-      setLoading(true);
+  const fetchOverviewData = useCallback(async () => {
+    const data = await callResolver<PortfolioOverview>('getPortfolioOverview');
+    setOverview(data);
+    if (data?.policy) {
+      syncPolicyForm(data.policy);
     }
-    try {
-      const data = await callResolver<PortfolioOverview>('getPortfolioOverview');
-      setOverview(data);
-      if (data?.policy) {
-        syncPolicyForm(data.policy);
-      }
-    } catch (err) {
-      setBanner({
-        appearance: 'error',
-        title: 'Portfolio Load Error',
-        body: (err as Error).message || 'Could not load CreditPulse portfolio. Click Refresh to retry.'
-      });
-    } finally {
-      setLoading(false);
-      if (showBusy) setBusy(null);
-    }
+    return data;
   }, []);
+
+  const loadPortfolio = useCallback(
+    async (showBusy = false) => {
+      if (showBusy) {
+        setBusy('refresh');
+      } else {
+        setLoading(true);
+      }
+      try {
+        await fetchOverviewData();
+      } catch (err) {
+        setBanner({
+          appearance: 'error',
+          title: 'Portfolio Load Error',
+          body:
+            (err as Error).message || 'Could not load CreditPulse portfolio. Click Refresh to retry.'
+        });
+      } finally {
+        setLoading(false);
+        if (showBusy) setBusy(null);
+      }
+    },
+    [fetchOverviewData]
+  );
 
   useEffect(() => {
     void loadPortfolio(false);
@@ -192,12 +216,13 @@ const ProjectPageApp = () => {
         facility2Key?: string;
         message: string;
       }>('seedPortfolio');
+      // Refresh KPIs BEFORE surfacing banner so KPIs never flicker at $0
+      await fetchOverviewData();
       setBanner({
         appearance: res?.success ? 'success' : 'error',
         title: res?.success ? 'Commercial Banking Portfolio Seeded' : 'Seed Failed',
         body: res?.message || 'Demo seeding complete.'
       });
-      await loadPortfolio(false);
     } catch (err) {
       setBanner({
         appearance: 'error',
@@ -219,12 +244,12 @@ const ProjectPageApp = () => {
         sectorStressKey?: string;
         message: string;
       }>('seedStressTest');
+      await fetchOverviewData();
       setBanner({
         appearance: res?.success ? 'success' : 'error',
         title: res?.success ? 'Edge-Case Stress Facilities Seeded' : 'Stress Seed Failed',
         body: res?.message || 'Stress test seeding complete.'
       });
-      await loadPortfolio(false);
     } catch (err) {
       setBanner({
         appearance: 'error',
@@ -277,6 +302,7 @@ const ProjectPageApp = () => {
         return;
       }
 
+      await fetchOverviewData();
       setBanner({
         appearance: res.driftAlerts.length > 0 ? 'warning' : 'success',
         title:
@@ -288,7 +314,6 @@ const ProjectPageApp = () => {
             ? `Re-underwrote ${res.evaluatedCount} tracked facilities. Newly breached deals flipped to POLICY_DRIFT_HOLD.`
             : `Saved updated credit limits to Forge KVS and re-verified ${res.evaluatedCount} tracked facilities.`
       });
-      await loadPortfolio(false);
     } catch (err) {
       setBanner({
         appearance: 'error',
@@ -309,12 +334,12 @@ const ProjectPageApp = () => {
         evaluatedCount: number;
         driftAlerts: DriftAlert[];
       }>('resetPolicy');
+      await fetchOverviewData();
       setBanner({
         appearance: 'success',
         title: 'Bank Credit Policy Restored to Defaults',
         body: `Restored standard limits (1.25x DSCR, 75% LTV, $3.0M UBO Cap, $5.0M Sector Cap, 180d KYB, Four-Eyes) and re-evaluated ${res?.evaluatedCount ?? 0} facilities.`
       });
-      await loadPortfolio(false);
     } catch (err) {
       setBanner({
         appearance: 'error',
@@ -333,7 +358,8 @@ const ProjectPageApp = () => {
           <Stack space="space.150">
             <Heading as="h2">CreditPulse MCP — Commercial Banking Portfolio</Heading>
             <Text>
-              Querying Atlassian Teamwork Graph, Jira active loans, and live Confluence Credit Risk Policy...
+              Querying Atlassian Teamwork Graph, Jira active loans, and live Confluence Credit Risk
+              Policy...
             </Text>
             <ProgressBar isIndeterminate ariaLabel="Loading CreditPulse Portfolio" />
           </Stack>
@@ -354,134 +380,15 @@ const ProjectPageApp = () => {
   const uboChartData = (overview?.uboConcentrations ?? []).flatMap((u) => [
     {
       ubo: u.uboId,
-      metric: 'Aggregated Exposure ($M)',
+      metric: 'Exposure',
       amountMillions: Math.round((u.totalExposureUsd / 1_000_000) * 100) / 100
     },
     {
       ubo: u.uboId,
-      metric: 'Bank Cap ($M)',
+      metric: 'Bank Cap',
       amountMillions: Math.round((u.limitUsd / 1_000_000) * 100) / 100
     }
   ]);
-
-  const uboHead = {
-    cells: [
-      { key: 'ubo', content: 'UBO ID' },
-      { key: 'exposure', content: 'Exposure / Cap' },
-      { key: 'util', content: 'Cap Utilization' },
-      { key: 'status', content: 'Status' },
-      { key: 'deals', content: 'Linked Jira Facilities' }
-    ]
-  };
-
-  const uboRows = (overview?.uboConcentrations ?? []).map((u) => ({
-    key: u.uboId,
-    cells: [
-      { key: 'ubo', content: <Strong>{u.uboId}</Strong> },
-      { key: 'exposure', content: `${formatUsd(u.totalExposureUsd)} / ${formatUsd(u.limitUsd)}` },
-      {
-        key: 'util',
-        content: (
-          <Stack space="space.050">
-            <Text>{u.utilizationPct.toFixed(1)}%</Text>
-            <ProgressBar
-              value={Math.min(1, u.utilizationPct / 100)}
-              appearance={u.breached ? 'default' : 'success'}
-              ariaLabel={`${u.uboId} utilization ${u.utilizationPct}%`}
-            />
-          </Stack>
-        )
-      },
-      {
-        key: 'status',
-        content: (
-          <Lozenge appearance={u.breached ? 'removed' : 'success'} isBold>
-            {u.breached ? `BREACH +${formatUsd(u.breachUsd)}` : 'WITHIN CAP'}
-          </Lozenge>
-        )
-      },
-      {
-        key: 'deals',
-        content: u.facilities
-          .map((f) => `${f.issueKey} (${f.borrowerName}: ${formatUsd(f.facilityUsd)})`)
-          .join(' • ')
-      }
-    ]
-  }));
-
-  const facilitiesHead = {
-    cells: [
-      { key: 'issue', content: 'Ticket' },
-      { key: 'borrower', content: 'Borrower' },
-      { key: 'ubo', content: 'UBO / Sector' },
-      { key: 'amount', content: 'Facility' },
-      { key: 'ratios', content: 'DSCR / LTV' },
-      { key: 'score', content: 'Score' },
-      { key: 'verdict', content: 'Verdict' },
-      { key: 'hash', content: 'Audit SHA-256' }
-    ]
-  };
-
-  const facilitiesRows = (overview?.decisions ?? []).map((d) => ({
-    key: d.issueKey,
-    cells: [
-      { key: 'issue', content: <Strong>{d.issueKey}</Strong> },
-      { key: 'borrower', content: d.borrowerName },
-      { key: 'ubo', content: `${d.uboId} • ${d.sector}` },
-      { key: 'amount', content: formatUsd(d.requestedFacilityUsd) },
-      { key: 'ratios', content: `${d.dscr.toFixed(2)}x / ${d.ltvPct.toFixed(1)}%` },
-      {
-        key: 'score',
-        content: (
-          <Stack space="space.050">
-            <Text>{d.score}/100</Text>
-            <ProgressBar
-              value={Math.max(0, Math.min(1, d.score / 100))}
-              appearance={d.score === 100 ? 'success' : 'default'}
-              ariaLabel={`Score ${d.score}`}
-            />
-          </Stack>
-        )
-      },
-      {
-        key: 'verdict',
-        content: (
-          <Lozenge
-            appearance={
-              d.driftStatus === 'POLICY_DRIFT_HOLD' || d.verdict === 'COMMITTEE_BLOCKED'
-                ? 'removed'
-                : d.verdict === 'EXCEPTION_REQUIRED'
-                  ? 'moved'
-                  : 'success'
-            }
-            isBold
-          >
-            {d.driftStatus === 'POLICY_DRIFT_HOLD' ? 'DRIFT HOLD' : d.verdict}
-          </Lozenge>
-        )
-      },
-      { key: 'hash', content: <Code>{d.memoSha256.slice(0, 12)}...</Code> }
-    ]
-  }));
-
-  const driftHead = {
-    cells: [
-      { key: 'time', content: 'Timestamp (UTC)' },
-      { key: 'issue', content: 'Facility' },
-      { key: 'source', content: 'Trigger Source' },
-      { key: 'msg', content: 'Drift Details' }
-    ]
-  };
-
-  const driftRows = (overview?.driftAlerts ?? []).slice(0, 15).map((a) => ({
-    key: a.id,
-    cells: [
-      { key: 'time', content: a.timestamp.replace('T', ' ').slice(0, 19) },
-      { key: 'issue', content: <Strong>{a.issueKey}</Strong> },
-      { key: 'source', content: <Lozenge appearance="moved">{a.triggerSource}</Lozenge> },
-      { key: 'msg', content: a.message }
-    ]
-  }));
 
   return (
     <Box xcss={pageStyle}>
@@ -489,19 +396,19 @@ const ProjectPageApp = () => {
         {/* Responsive Header Bar */}
         <Inline spread="space-between" alignBlock="center" space="space.150" shouldWrap>
           <Stack space="space.075">
-            <Heading as="h1">CreditPulse MCP — Commercial Banking Credit Portfolio</Heading>
-            <Inline space="space.100" alignBlock="center" shouldWrap>
+            <Heading as="h1">CreditPulse MCP — Credit Portfolio</Heading>
+            <Inline space="space.075" alignBlock="center" shouldWrap>
               <Lozenge
                 appearance={
                   overview?.contextSource === 'teamwork_graph' ? 'inprogress' : 'default'
                 }
               >
                 {overview?.contextSource === 'teamwork_graph'
-                  ? `Teamwork Graph Live (${overview.twgNodeCount} nodes)`
-                  : 'Context: Jira/Confluence REST Fallback'}
+                  ? `TWG LIVE (${overview.twgNodeCount})`
+                  : 'REST FALLBACK'}
               </Lozenge>
               <Lozenge appearance="default">
-                Policy Source: {(overview?.policy.source || 'default').toUpperCase()}
+                POLICY: {(overview?.policy.source || 'default').toUpperCase()}
               </Lozenge>
             </Inline>
           </Stack>
@@ -525,7 +432,7 @@ const ProjectPageApp = () => {
           </Inline>
         </Inline>
 
-        {/* Live Animated Operation Progress Bar */}
+        {/* Animated Operation Progress Bar */}
         {busy && (
           <Box xcss={progressBannerStyle}>
             <Stack space="space.100">
@@ -543,54 +450,51 @@ const ProjectPageApp = () => {
           </SectionMessage>
         )}
 
-        {/* Responsive KPI Strip */}
+        {/* Symmetric 4-Card Responsive KPI Row (4-col desktop -> 2x2 tablet -> 1-col mobile) */}
         <Inline space="space.150" shouldWrap>
           <Box xcss={kpiTileStyle}>
-            <Stack space="space.050">
+            <Stack space="space.075">
               <Text>Total Pipeline Exposure</Text>
               <Heading as="h2">{formatUsd(kpis.totalPipelineUsd)}</Heading>
-              <Text>{kpis.totalFacilities} tracked facilities</Text>
+              <Lozenge appearance="inprogress">{kpis.totalFacilities} FACILITIES</Lozenge>
             </Stack>
           </Box>
           <Box xcss={kpiTileStyle}>
-            <Stack space="space.050">
-              <Text>Committee Blocked</Text>
-              <Heading as="h2">{kpis.blockedCount}</Heading>
-              <Lozenge appearance="removed">HARD COVENANT GATE</Lozenge>
+            <Stack space="space.075">
+              <Text>Blocked / Drift Holds</Text>
+              <Heading as="h2">
+                {kpis.blockedCount} / {kpis.driftHoldCount}
+              </Heading>
+              <Lozenge appearance={kpis.blockedCount + kpis.driftHoldCount > 0 ? 'removed' : 'default'}>
+                {kpis.driftHoldCount > 0 ? `${kpis.driftHoldCount} DRIFT HOLD` : 'COVENANT GATE'}
+              </Lozenge>
             </Stack>
           </Box>
           <Box xcss={kpiTileStyle}>
-            <Stack space="space.050">
-              <Text>Exception Required</Text>
+            <Stack space="space.075">
+              <Text>Exception Review</Text>
               <Heading as="h2">{kpis.exceptionCount}</Heading>
-              <Lozenge appearance="moved">SOFT POLICY REVIEW</Lozenge>
+              <Lozenge appearance={kpis.exceptionCount > 0 ? 'moved' : 'default'}>
+                SOFT POLICY CHECK
+              </Lozenge>
             </Stack>
           </Box>
           <Box xcss={kpiTileStyle}>
-            <Stack space="space.050">
+            <Stack space="space.075">
               <Text>Cleared For Approval</Text>
               <Heading as="h2">{kpis.clearedCount}</Heading>
               <Lozenge appearance="success">100% COMPLIANT</Lozenge>
             </Stack>
           </Box>
-          <Box xcss={kpiTileStyle}>
-            <Stack space="space.050">
-              <Text>Policy Drift Holds</Text>
-              <Heading as="h2">{kpis.driftHoldCount}</Heading>
-              <Lozenge appearance={kpis.driftHoldCount > 0 ? 'removed' : 'default'}>
-                LIVE DRIFT MONITOR
-              </Lozenge>
-            </Stack>
-          </Box>
         </Inline>
 
-        {/* Responsive Multi-Tab Command Center */}
+        {/* Crisp Non-Truncating Tab Bar */}
         <Tabs id="creditpulse-portfolio-tabs">
           <TabList>
-            <Tab>Concentration & Charts</Tab>
-            <Tab>Underwriting Ledger ({kpis.totalFacilities})</Tab>
-            <Tab>Live Policy & Stress Lab</Tab>
-            <Tab>Drift Alerts ({overview?.driftAlerts.length ?? 0})</Tab>
+            <Tab>Overview</Tab>
+            <Tab>Ledger ({kpis.totalFacilities})</Tab>
+            <Tab>Policy</Tab>
+            <Tab>Drift ({overview?.driftAlerts.length ?? 0})</Tab>
           </TabList>
 
           <TabPanel>
@@ -602,22 +506,55 @@ const ProjectPageApp = () => {
                     xAccessor="ubo"
                     yAccessor="amountMillions"
                     colorAccessor="metric"
-                    title="Connected-Obligor (UBO) Exposure vs. Live Bank Cap ($M)"
-                    subtitle="Aggregated across active & pending Jira facilities"
-                    height={280}
+                    title="UBO Exposure vs. Cap ($M)"
+                    subtitle="Active & pending primary facilities (excludes exception tickets)"
+                    height={250}
                   />
                 </Box>
               )}
 
               <Box xcss={sectionCardStyle}>
                 <Stack space="space.150">
-                  <Heading as="h3">Connected-Obligor (UBO) Exposure Concentration</Heading>
-                  {uboRows.length > 0 ? (
-                    <DynamicTable head={uboHead} rows={uboRows} />
+                  <Heading as="h3">Connected-Obligor (UBO) Concentration</Heading>
+                  {(overview?.uboConcentrations ?? []).length > 0 ? (
+                    <Stack space="space.150">
+                      {(overview?.uboConcentrations ?? []).map((u) => (
+                        <Box key={u.uboId} xcss={raisedCardStyle}>
+                          <Stack space="space.100">
+                            <Inline spread="space-between" alignBlock="center" space="space.100" shouldWrap>
+                              <Inline space="space.100" alignBlock="center" shouldWrap>
+                                <Heading as="h4">{u.uboId}</Heading>
+                                <Text>
+                                  {formatUsd(u.totalExposureUsd)} / {formatUsd(u.limitUsd)} (
+                                  {u.utilizationPct.toFixed(1)}%)
+                                </Text>
+                              </Inline>
+                              <Lozenge appearance={u.breached ? 'removed' : 'success'} isBold>
+                                {u.breached ? `BREACH +${formatUsd(u.breachUsd)}` : 'WITHIN CAP'}
+                              </Lozenge>
+                            </Inline>
+                            <ProgressBar
+                              value={Math.min(1, u.utilizationPct / 100)}
+                              appearance={u.breached ? 'default' : 'success'}
+                              ariaLabel={`${u.uboId} utilization ${u.utilizationPct}%`}
+                            />
+                            <TagGroup>
+                              {u.facilities.map((f) => (
+                                <Tag
+                                  key={f.issueKey}
+                                  text={`${f.issueKey} • ${formatMillions(f.facilityUsd)} (${f.facilityStatus})`}
+                                  color={u.breached ? 'redLight' : 'greenLight'}
+                                />
+                              ))}
+                            </TagGroup>
+                          </Stack>
+                        </Box>
+                      ))}
+                    </Stack>
                   ) : (
                     <EmptyState
-                      header="Portfolio Empty — Ready for 1-Click Judge Seed"
-                      description="Seed Helios Logistics ($2.1M active) and Vance Freight ($1.25M pending) sharing UBO-8841 to see real-time Connected-Obligor breach detection."
+                      header="Portfolio Empty — Ready for 1-Click Seed"
+                      description="Seed Helios Logistics ($2.1M active) and Vance Freight ($1.25M pending) sharing UBO-8841 to verify real-time Connected-Obligor breach detection."
                       primaryAction={
                         <LoadingButton
                           appearance="primary"
@@ -639,8 +576,68 @@ const ProjectPageApp = () => {
             <Box xcss={sectionCardStyle}>
               <Stack space="space.150">
                 <Heading as="h3">Underwriting Decision Ledger</Heading>
-                {facilitiesRows.length > 0 ? (
-                  <DynamicTable head={facilitiesHead} rows={facilitiesRows} />
+                {(overview?.decisions ?? []).length > 0 ? (
+                  <Stack space="space.150">
+                    {(overview?.decisions ?? []).map((d) => (
+                      <Box key={d.issueKey} xcss={raisedCardStyle}>
+                        <Stack space="space.100">
+                          <Inline spread="space-between" alignBlock="center" space="space.100" shouldWrap>
+                            <Inline space="space.100" alignBlock="center" shouldWrap>
+                              <Lozenge appearance="inprogress" isBold>
+                                {d.issueKey}
+                              </Lozenge>
+                              <Strong>{d.borrowerName}</Strong>
+                            </Inline>
+                            <Inline space="space.075" alignBlock="center" shouldWrap>
+                              <Lozenge
+                                appearance={
+                                  d.driftStatus === 'POLICY_DRIFT_HOLD' ||
+                                  d.verdict === 'COMMITTEE_BLOCKED'
+                                    ? 'removed'
+                                    : d.verdict === 'EXCEPTION_REQUIRED'
+                                      ? 'moved'
+                                      : 'success'
+                                }
+                                isBold
+                              >
+                                {d.driftStatus === 'POLICY_DRIFT_HOLD' ? 'DRIFT HOLD' : d.verdict}
+                              </Lozenge>
+                              <Lozenge appearance={d.score === 100 ? 'success' : 'default'}>
+                                {d.score}/100
+                              </Lozenge>
+                            </Inline>
+                          </Inline>
+
+                          <ProgressBar
+                            value={Math.max(0, Math.min(1, d.score / 100))}
+                            appearance={d.score === 100 ? 'success' : 'default'}
+                            ariaLabel={`${d.issueKey} score ${d.score}`}
+                          />
+
+                          <Inline space="space.150" shouldWrap>
+                            <Text>
+                              <Strong>Facility:</Strong> {formatUsd(d.requestedFacilityUsd)}
+                            </Text>
+                            <Text>
+                              <Strong>UBO:</Strong> {d.uboId}
+                            </Text>
+                            <Text>
+                              <Strong>Sector:</Strong> {d.sector}
+                            </Text>
+                            <Text>
+                              <Strong>DSCR:</Strong> {d.dscr.toFixed(2)}x
+                            </Text>
+                            <Text>
+                              <Strong>LTV:</Strong> {d.ltvPct.toFixed(1)}%
+                            </Text>
+                            <Text>
+                              <Strong>SHA-256:</Strong> <Code>{d.memoSha256.slice(0, 12)}...</Code>
+                            </Text>
+                          </Inline>
+                        </Stack>
+                      </Box>
+                    ))}
+                  </Stack>
                 ) : (
                   <Text>No underwriting decisions recorded yet. Seed the demo portfolio first.</Text>
                 )}
@@ -652,11 +649,11 @@ const ProjectPageApp = () => {
             <Stack space="space.200">
               <Box xcss={sectionCardStyle}>
                 <Stack space="space.200">
-                  <Heading as="h3">Live Credit Risk Policy Thresholds (Forge KVS + Drift Engine)</Heading>
+                  <Heading as="h3">Live Credit Risk Policy (Forge KVS + Drift Engine)</Heading>
                   <Text>
-                    Tightening any threshold below persists immediately to Forge KVS and
-                    automatically re-underwrites all tracked open facilities — flipping newly
-                    breached cleared deals into <Strong>POLICY_DRIFT_HOLD</Strong>.
+                    Tightening any threshold persists immediately to Forge KVS and automatically
+                    re-underwrites all tracked facilities — flipping newly breached cleared deals
+                    into <Strong>POLICY_DRIFT_HOLD</Strong>.
                   </Text>
 
                   <Inline space="space.200" shouldWrap>
@@ -747,7 +744,7 @@ const ProjectPageApp = () => {
 
                     <Box xcss={fieldBoxStyle}>
                       <Stack space="space.050">
-                        <Label labelFor="four-eyes">Four-Eyes Governance Required</Label>
+                        <Label labelFor="four-eyes">Four-Eyes Required</Label>
                         <Toggle
                           id="four-eyes"
                           isChecked={fourEyes}
@@ -806,13 +803,29 @@ const ProjectPageApp = () => {
             <Box xcss={sectionCardStyle}>
               <Stack space="space.150">
                 <Heading as="h3">Recent Policy Drift Alerts</Heading>
-                {driftRows.length > 0 ? (
-                  <DynamicTable head={driftHead} rows={driftRows} />
+                {(overview?.driftAlerts ?? []).length > 0 ? (
+                  <Stack space="space.100">
+                    {(overview?.driftAlerts ?? []).slice(0, 15).map((a) => (
+                      <Box key={a.id} xcss={raisedCardStyle}>
+                        <Stack space="space.050">
+                          <Inline spread="space-between" alignBlock="center" space="space.100" shouldWrap>
+                            <Inline space="space.075" alignBlock="center" shouldWrap>
+                              <Lozenge appearance="removed" isBold>
+                                {a.issueKey}
+                              </Lozenge>
+                              <Lozenge appearance="moved">{a.triggerSource}</Lozenge>
+                            </Inline>
+                            <Text>{a.timestamp.replace('T', ' ').slice(0, 19)} UTC</Text>
+                          </Inline>
+                          <Text>{a.message}</Text>
+                        </Stack>
+                      </Box>
+                    ))}
+                  </Stack>
                 ) : (
                   <Text>
-                    No policy drift holds triggered yet. Try tightening Max Connected-Obligor USD in
-                    the Live Policy tab below an approved UBO exposure to watch CreditPulse
-                    auto-hold affected facilities.
+                    No policy drift holds triggered yet. Tighten Max Connected-Obligor USD in the
+                    Policy tab below an approved UBO exposure to test live auto-hold.
                   </Text>
                 )}
               </Stack>

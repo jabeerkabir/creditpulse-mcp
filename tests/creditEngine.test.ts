@@ -696,4 +696,26 @@ describe('CreditPulse Deterministic Underwriting Engine', () => {
     expect(res.covenants.find((c) => c.key === 'CONNECTED_OBLIGOR')!.passed).toBe(true);
     expect(res.covenants.find((c) => c.key === 'LTV')!.passed).toBe(true);
   });
+
+  it('38. excludes Credit Committee Exception subtasks from facility parsing so exposure is never double-counted', () => {
+    const exceptionSubtask = parseCreditFieldsFromText({
+      issueKey: 'DESIGN-12',
+      projectKey: 'DESIGN',
+      summary: 'Credit Committee Exception — Vance Freight Holdings (DESIGN-9)',
+      description: 'Borrower: Vance Freight Holdings\nUBO_ID: UBO-8841\nRequested Facility USD: $1,250,000',
+      isSubtask: true,
+      labels: ['creditpulse-exception']
+    });
+    expect(exceptionSubtask).toBeNull();
+
+    const exceptionStandardTask = parseCreditFieldsFromText({
+      issueKey: 'DESIGN-13',
+      projectKey: 'DESIGN',
+      summary: 'Credit Committee Exception — Vance Freight Holdings (DESIGN-9)',
+      description: 'UBO_ID: UBO-8841\nRequested Facility USD: $1,250,000',
+      isSubtask: false,
+      labels: ['creditpulse-exception']
+    });
+    expect(exceptionStandardTask).toBeNull();
+  });
 });
