@@ -1,4 +1,5 @@
 import {
+  assignJiraIssue,
   createJiraIssue,
   getCurrentUserAccountId,
   resolveProjectIssueTypes,
@@ -123,10 +124,13 @@ export async function seedCommercialBankingPortfolio(
       descriptionText: heliosDesc,
       issueTypeId: issueTypes.standardTypeId,
       issueTypeName: issueTypes.standardTypeName,
+      assigneeAccountId: currentAccountId,
       labels: ['creditpulse', 'creditpulse-demo', 'ubo-8841'],
       asUser: true
     });
     facility1Key = created1?.key;
+  } else if (!existingHelios?.fields.assignee?.accountId) {
+    await assignJiraIssue(facility1Key, currentAccountId, true);
   }
 
   // 4. Create Pending Facility #2: Vance Freight Holdings — $1,250,000 Working Capital Request
@@ -157,10 +161,13 @@ export async function seedCommercialBankingPortfolio(
       descriptionText: vanceDesc,
       issueTypeId: issueTypes.standardTypeId,
       issueTypeName: issueTypes.standardTypeName,
+      assigneeAccountId: currentAccountId,
       labels: ['creditpulse', 'creditpulse-demo', 'ubo-8841'],
       asUser: true
     });
     facility2Key = created2?.key;
+  } else if (!existingVance?.fields.assignee?.accountId) {
+    await assignJiraIssue(facility2Key, currentAccountId, true);
   }
 
   // 5. Immediately underwrite both issues so KVS & UI dashboards light up instantaneously
@@ -244,10 +251,13 @@ export async function seedStressTestFacilities(projectKey: string): Promise<{
       descriptionText: medtechDesc,
       issueTypeId: issueTypes.standardTypeId,
       issueTypeName: issueTypes.standardTypeName,
+      assigneeAccountId: currentAccountId,
       labels: ['creditpulse', 'creditpulse-stress', 'ubo-4410'],
       asUser: true
     });
     staleKybKey = created?.key;
+  } else if (!existingMedtech?.fields.assignee?.accountId) {
+    await assignJiraIssue(staleKybKey, currentAccountId, true);
   }
 
   if (!sectorStressKey) {
@@ -275,10 +285,13 @@ export async function seedStressTestFacilities(projectKey: string): Promise<{
       descriptionText: apexDesc,
       issueTypeId: issueTypes.standardTypeId,
       issueTypeName: issueTypes.standardTypeName,
+      assigneeAccountId: currentAccountId,
       labels: ['creditpulse', 'creditpulse-stress', 'ubo-9920'],
       asUser: true
     });
     sectorStressKey = created?.key;
+  } else if (!existingApex?.fields.assignee?.accountId) {
+    await assignJiraIssue(sectorStressKey, currentAccountId, true);
   }
 
   if (staleKybKey) {

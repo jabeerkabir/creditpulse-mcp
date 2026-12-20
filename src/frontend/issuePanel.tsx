@@ -58,7 +58,8 @@ const metricTileStyle = xcss({
   borderStyle: 'solid',
   borderWidth: 'border.width',
   flexGrow: 1,
-  minWidth: '220px'
+  width: '210px',
+  minWidth: '185px'
 });
 
 const progressBannerStyle = xcss({
@@ -502,70 +503,74 @@ const IssuePanelApp = () => {
             </Stack>
           </Box>
 
-          {/* Responsive Metric Tiles */}
-          <Inline space="space.100" shouldWrap>
-            <Box xcss={metricTileStyle}>
-              <Stack space="space.050">
-                <Text>CreditPulse Score</Text>
-                <Heading as="h4">{decision.score} / 100</Heading>
-                <ProgressBar
-                  value={Math.max(0, Math.min(1, decision.score / 100))}
-                  appearance={decision.score === 100 ? 'success' : 'default'}
-                  ariaLabel="Underwriting score"
-                />
-              </Stack>
-            </Box>
+          {/* Symmetric 2x2 Responsive Metric Grid (2x2 in Jira center column -> 1x4 on 390px mobile) */}
+          <Stack space="space.100">
+            <Inline space="space.100" grow="fill" shouldWrap>
+              <Box xcss={metricTileStyle}>
+                <Stack space="space.050">
+                  <Text>CreditPulse Score</Text>
+                  <Heading as="h4">{decision.score} / 100</Heading>
+                  <ProgressBar
+                    value={Math.max(0, Math.min(1, decision.score / 100))}
+                    appearance={decision.score === 100 ? 'success' : 'default'}
+                    ariaLabel="Underwriting score"
+                  />
+                </Stack>
+              </Box>
 
-            <Box xcss={metricTileStyle}>
-              <Stack space="space.050">
-                <Text>Requested Facility</Text>
-                <Heading as="h4">{formatUsd(decision.requestedFacilityUsd)}</Heading>
-                <Text>
-                  DSCR {decision.dscr.toFixed(2)}x | LTV {decision.ltvPct.toFixed(1)}%
-                </Text>
-              </Stack>
-            </Box>
+              <Box xcss={metricTileStyle}>
+                <Stack space="space.050">
+                  <Text>Requested Facility</Text>
+                  <Heading as="h4">{formatUsd(decision.requestedFacilityUsd)}</Heading>
+                  <Text>
+                    DSCR {decision.dscr.toFixed(2)}x | LTV {decision.ltvPct.toFixed(1)}%
+                  </Text>
+                </Stack>
+              </Box>
+            </Inline>
 
-            <Box xcss={metricTileStyle}>
-              <Stack space="space.050">
-                <Text>UBO ({decision.uboId})</Text>
-                <Heading as="h4">
-                  {formatMillions(decision.totalUboExposureUsd)} /{' '}
-                  {formatMillions(decision.policySnapshot.max_connected_obligor_usd)}
-                </Heading>
-                <ProgressBar
-                  value={uboUtil}
-                  appearance={
-                    decision.totalUboExposureUsd <=
-                    decision.policySnapshot.max_connected_obligor_usd
-                      ? 'success'
-                      : 'default'
-                  }
-                  ariaLabel="Connected UBO cap utilization"
-                />
-              </Stack>
-            </Box>
+            <Inline space="space.100" grow="fill" shouldWrap>
+              <Box xcss={metricTileStyle}>
+                <Stack space="space.050">
+                  <Text>UBO ({decision.uboId})</Text>
+                  <Heading as="h4">
+                    {formatMillions(decision.totalUboExposureUsd)} /{' '}
+                    {formatMillions(decision.policySnapshot.max_connected_obligor_usd)}
+                  </Heading>
+                  <ProgressBar
+                    value={uboUtil}
+                    appearance={
+                      decision.totalUboExposureUsd <=
+                      decision.policySnapshot.max_connected_obligor_usd
+                        ? 'success'
+                        : 'default'
+                    }
+                    ariaLabel="Connected UBO cap utilization"
+                  />
+                </Stack>
+              </Box>
 
-            <Box xcss={metricTileStyle}>
-              <Stack space="space.050">
-                <Text>Sector ({decision.sector})</Text>
-                <Heading as="h4">
-                  {formatMillions(decision.totalSectorExposureUsd)} /{' '}
-                  {formatMillions(decision.policySnapshot.max_sector_exposure_usd)}
-                </Heading>
-                <ProgressBar
-                  value={sectorUtil}
-                  appearance={
-                    decision.totalSectorExposureUsd <=
-                    decision.policySnapshot.max_sector_exposure_usd
-                      ? 'success'
-                      : 'default'
-                  }
-                  ariaLabel="Sector cap utilization"
-                />
-              </Stack>
-            </Box>
-          </Inline>
+              <Box xcss={metricTileStyle}>
+                <Stack space="space.050">
+                  <Text>Sector ({decision.sector})</Text>
+                  <Heading as="h4">
+                    {formatMillions(decision.totalSectorExposureUsd)} /{' '}
+                    {formatMillions(decision.policySnapshot.max_sector_exposure_usd)}
+                  </Heading>
+                  <ProgressBar
+                    value={sectorUtil}
+                    appearance={
+                      decision.totalSectorExposureUsd <=
+                      decision.policySnapshot.max_sector_exposure_usd
+                        ? 'success'
+                        : 'default'
+                    }
+                    ariaLabel="Sector cap utilization"
+                  />
+                </Stack>
+              </Box>
+            </Inline>
+          </Stack>
 
           <Text>
             <Strong>Counter-Terms Guidance:</Strong> {decision.counterTerms.summary}

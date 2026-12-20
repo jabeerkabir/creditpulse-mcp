@@ -264,6 +264,7 @@ export async function createJiraIssue(params: {
   issueTypeId?: string;
   issueTypeName?: string;
   parentKey?: string;
+  assigneeAccountId?: string;
   labels?: string[];
   asUser?: boolean;
 }): Promise<{ id: string; key: string } | null> {
@@ -278,6 +279,9 @@ export async function createJiraIssue(params: {
 
   if (params.parentKey) {
     fields.parent = { key: params.parentKey };
+  }
+  if (params.assigneeAccountId) {
+    fields.assignee = { accountId: params.assigneeAccountId };
   }
   if (params.labels && params.labels.length > 0) {
     fields.labels = params.labels;
@@ -304,6 +308,29 @@ export async function createJiraIssue(params: {
     return asUser ? await execute(false) : null;
   } catch {
     return asUser ? await execute(false).catch(() => null) : null;
+  }
+}
+
+export async function assignJiraIssue(
+  issueKey: string,
+  accountId: string,
+  asUser = true
+): Promise<boolean> {
+  try {
+    const res = await getJiraClient(asUser).requestJira(
+      route`/rest/api/3/issue/${issueKey}/assignee`,
+      {
+        method: 'PUT',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ accountId })
+      }
+    );
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 

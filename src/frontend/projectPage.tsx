@@ -488,13 +488,13 @@ const ProjectPageApp = () => {
           </Box>
         </Inline>
 
-        {/* Crisp Non-Truncating Tab Bar */}
+        {/* Crisp Non-Truncating Tab Bar (fits 100% untruncated even on 390px mobile) */}
         <Tabs id="creditpulse-portfolio-tabs">
           <TabList>
-            <Tab>Overview</Tab>
-            <Tab>Ledger ({kpis.totalFacilities})</Tab>
-            <Tab>Policy</Tab>
-            <Tab>Drift ({overview?.driftAlerts.length ?? 0})</Tab>
+            <Tab>UBOs</Tab>
+            <Tab>Deals</Tab>
+            <Tab>Rules</Tab>
+            <Tab>Drift</Tab>
           </TabList>
 
           <TabPanel>

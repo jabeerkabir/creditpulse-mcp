@@ -2,11 +2,30 @@ import api from '@forge/api';
 import type { ContextSource } from './types';
 
 export const TWG_OPERATION_NAME = 'creditpulse_fetchExposure';
+export const TWG_REPORTED_OPERATION_NAME = 'creditpulse_fetchReported';
 const OPERATION_NAME_REGEX = /^[a-zA-Z]{3,}_[a-zA-Z0-9]{4,}$/;
 
 export const TWG_ASSIGNED_ISSUES_QUERY = `
 query ${TWG_OPERATION_NAME}($userId: ID!, $first: Int!) {
   atlassianUserAssignedJiraWorkItems(userId: $userId, first: $first) {
+    edges {
+      node {
+        ... on JiraWorkItem {
+          id
+          key
+          status {
+            name
+          }
+        }
+      }
+    }
+  }
+}
+`.trim();
+
+export const TWG_REPORTED_ISSUES_QUERY = `
+query ${TWG_REPORTED_OPERATION_NAME}($userId: ID!, $first: Int!) {
+  atlassianUserReportedJiraWorkItems(userId: $userId, first: $first) {
     edges {
       node {
         ... on JiraWorkItem {
@@ -47,6 +66,7 @@ export interface TwgClientOptions {
   maxRetries?: number;
   baseDelayMs?: number;
   first?: number;
+  includeReportedFallback?: boolean;
 }
 
 export function validateTwgOperationName(operationName: string): boolean {
@@ -108,11 +128,14 @@ function isRetryableStatus(status: number): boolean {
   return status === 429 || status >= 500;
 }
 
-function extractWorkItems(data: Record<string, unknown> | null | undefined): TwgWorkItemNode[] {
+function extractWorkItems(
+  data: Record<string, unknown> | null | undefined,
+  fieldName: 'atlassianUserAssignedJiraWorkItems' | 'atlassianUserReportedJiraWorkItems' = 'atlassianUserAssignedJiraWorkItems'
+): TwgWorkItemNode[] {
   if (!data || typeof data !== 'object') {
     return [];
   }
-  const conn = data.atlassianUserAssignedJiraWorkItems as
+  const conn = data[fieldName] as
     | {
         edges?: Array<{
           node?: {
@@ -237,8 +260,50 @@ export async function fetchTeamworkGraphExposure(
         };
       }
 
-      const workItems = extractWorkItems(parsed.data);
+      const workItems = extractWorkItems(parsed.data, 'atlassianUserAssignedJiraWorkItems');
       if (workItems.length === 0) {
+        // Also probe reported work items in Teamwork Graph (covers freshly created unassigned deals)
+        const shouldTryReported =
+          options?.includeReportedFallback ?? options?.requester === undefined;
+        if (shouldTryReported && validateTwgOperationName(TWG_REPORTED_OPERATION_NAME)) {
+          try {
+            const rawReported = await requester(
+              TWG_REPORTED_ISSUES_QUERY,
+              { userId: userAri, first },
+              TWG_REPORTED_OPERATION_NAME
+            );
+            const parsedReported = await normalizeTwgResponse(rawReported);
+            if (
+              parsedReported.httpStatus >= 200 &&
+              parsedReported.httpStatus < 300 &&
+              (!parsedReported.errors || parsedReported.errors.length === 0)
+            ) {
+              const reportedItems = extractWorkItems(
+                parsedReported.data,
+                'atlassianUserReportedJiraWorkItems'
+              );
+              if (reportedItems.length > 0) {
+                console.info(
+                  JSON.stringify({
+                    event: 'CREDITPULSE_TWG_SUCCESS',
+                    operationName: TWG_REPORTED_OPERATION_NAME,
+                    nodeCount: reportedItems.length,
+                    attempts: attempt
+                  })
+                );
+                return {
+                  contextSource: 'teamwork_graph',
+                  workItems: reportedItems,
+                  nodeCount: reportedItems.length,
+                  attempts: attempt
+                };
+              }
+            }
+          } catch {
+            // Fall through cleanly to REST fallback
+          }
+        }
+
         console.info(
           JSON.stringify({
             event: 'CREDITPULSE_TWG_FALLBACK',

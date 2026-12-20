@@ -107,4 +107,37 @@ describe('Teamwork Graph Context Client (2026 Guardrails)', () => {
     expect(result.contextSource).toBe('rest_fallback');
     expect(result.nodeCount).toBe(0);
   });
+
+  it('39. falls through from empty assigned edges to reported work items in Teamwork Graph and returns teamwork_graph provenance', async () => {
+    const requester = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 200,
+        json: async () => ({
+          data: { atlassianUserAssignedJiraWorkItems: { edges: [] } }
+        })
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        json: async () => ({
+          data: {
+            atlassianUserReportedJiraWorkItems: {
+              edges: [
+                { node: { id: '8', key: 'DESIGN-8', status: { name: 'To Do' } } },
+                { node: { id: '9', key: 'DESIGN-9', status: { name: 'To Do' } } }
+              ]
+            }
+          }
+        })
+      });
+
+    const result = await fetchTeamworkGraphExposure('account-123', {
+      requester,
+      includeReportedFallback: true
+    });
+
+    expect(result.contextSource).toBe('teamwork_graph');
+    expect(result.nodeCount).toBe(2);
+    expect(result.workItems.map((w) => w.key)).toEqual(['DESIGN-8', 'DESIGN-9']);
+  });
 });

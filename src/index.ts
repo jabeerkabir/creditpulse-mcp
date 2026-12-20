@@ -59,12 +59,20 @@ resolver.define('getIssueUnderwriting', async ({ payload, context }) => {
     return { decision: null, projectKey, error: 'No Jira issue key in context.' };
   }
 
+  // Deduplicate simultaneous startup calls between issueContext and issuePanel (15s fresh window)
+  const cached = await getDecisionRecord(issueKey);
+  if (cached?.evaluatedAt) {
+    const ageMs = Date.now() - Date.parse(cached.evaluatedAt);
+    if (Number.isFinite(ageMs) && ageMs >= 0 && ageMs < 15_000) {
+      return { decision: cached, projectKey };
+    }
+  }
+
   const live = await underwriteFacilityByKey(issueKey, { asUser: true });
   if (live.decision) {
     return { decision: live.decision, projectKey };
   }
 
-  const cached = await getDecisionRecord(issueKey);
   return {
     decision: cached,
     projectKey,
